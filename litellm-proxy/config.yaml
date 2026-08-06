@@ -1,0 +1,62 @@
+# LiteLLM Proxy Server configuration.
+#
+# This proxy is the "gateway" layer in the hybrid architecture: it sits
+# between our FastAPI service and the actual model providers, handling
+# virtual-key issuance, per-key budgets, provider passthrough, and the
+# shared Redis cache - so we don't have to build those from scratch.
+#
+# Docs: https://docs.litellm.ai/docs/proxy/configs
+
+model_list:
+  # --- OpenAI passthrough ---
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+
+  - model_name: gpt-4o
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+
+  # --- Anthropic passthrough ---
+  - model_name: claude-3-5-sonnet
+    litellm_params:
+      model: anthropic/claude-3-5-sonnet-20241022
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  - model_name: claude-3-5-haiku
+    litellm_params:
+      model: anthropic/claude-3-5-haiku-20241022
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+litellm_settings:
+  drop_params: true # silently drop provider-unsupported params instead of erroring
+  set_verbose: false
+
+  # Shared cache layer (Pillar 4 of the product vision). Starts as exact-match
+  # caching over Redis - safe and deterministic. To upgrade to semantic
+  # caching (catches differently-worded-but-equivalent prompts), change
+  # `type` to `redis-semantic` and set an embedding model below.
+  cache: true
+  cache_params:
+    type: redis
+    url: os.environ/REDIS_URL
+    ttl: 3600 # seconds; tune per cost/staleness tradeoff
+
+    # --- Semantic caching (disabled by default) ---
+    # type: redis-semantic
+    # similarity_threshold: 0.8
+    # redis_semantic_cache_embedding_model: text-embedding-3-small
+
+general_settings:
+  # Postgres-backed store for virtual keys, budgets, and spend logs.
+  database_url: os.environ/DATABASE_URL
+
+  # Admin secret used only to mint/rotate virtual keys via the /key/generate
+  # API - never hand this out to clients or founders directly.
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+  # Keep the model list defined in this file as the source of truth rather
+  # than allowing runtime additions via the admin API/UI.
+  store_model_in_db: false

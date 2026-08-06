@@ -4,6 +4,12 @@ LiteLLM handles provider auth (reading e.g. OPENAI_API_KEY / ANTHROPIC_API_KEY
 from the environment) and the network call itself. We intentionally keep this
 layer very thin: no retries, no routing, no payload rewriting - just forward
 and return, per the "intercept, measure, pass along" mandate.
+
+If `LITELLM_PROXY_BASE_URL` is configured, calls are routed through a
+deployed LiteLLM Proxy Server (see `litellm-proxy/`) instead of straight to
+the provider - this is how the shared Redis cache, virtual keys, and budgets
+get applied. When unset, behavior is unchanged: LiteLLM's SDK talks to
+providers directly using this service's own provider credentials.
 """
 
 from collections.abc import AsyncIterator
@@ -11,15 +17,29 @@ from typing import Any
 
 import litellm
 
+from app.config import get_settings
+
+
+def _proxy_kwargs() -> dict[str, Any]:
+    """Extra kwargs to route a call through the deployed LiteLLM Proxy Server,
+    or an empty dict if proxy routing isn't configured (direct-to-provider)."""
+    settings = get_settings()
+    if not settings.litellm_proxy_base_url:
+        return {}
+    kwargs: dict[str, Any] = {"api_base": settings.litellm_proxy_base_url}
+    if settings.litellm_proxy_api_key:
+        kwargs["api_key"] = settings.litellm_proxy_api_key
+    return kwargs
+
 
 async def call_llm(payload: dict[str, Any]) -> Any:
     """Non-streaming completion call. Returns a litellm ModelResponse."""
-    return await litellm.acompletion(**payload)
+    return await litellm.acompletion(**payload, **_proxy_kwargs())
 
 
 async def call_llm_stream(payload: dict[str, Any]) -> AsyncIterator[Any]:
     """Streaming completion call. Yields litellm ModelResponse chunks."""
-    response = await litellm.acompletion(**payload)
+    response = await litellm.acompletion(**payload, **_proxy_kwargs())
     async for chunk in response:
         yield chunk
 

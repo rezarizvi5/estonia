@@ -28,6 +28,13 @@ class Settings(BaseSettings):
 
     app_name: str = "Efficiency Resolver"
 
+    # If set, route completions through a deployed LiteLLM Proxy Server
+    # (virtual keys, budgets, shared Redis cache) instead of calling provider
+    # SDKs directly. Opt-in and non-breaking: unset means today's behavior
+    # (direct provider calls via the LiteLLM SDK) is unchanged.
+    litellm_proxy_base_url: str | None = None
+    litellm_proxy_api_key: str | None = None
+
     @property
     def tenant_keys(self) -> dict[str, str]:
         """Map of proxy_api_key -> tenant_name, parsed from PROXY_API_KEYS."""
