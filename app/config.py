@@ -35,6 +35,19 @@ class Settings(BaseSettings):
     litellm_proxy_base_url: str | None = None
     litellm_proxy_api_key: str | None = None
 
+    # Phase 2: rule-based token/context optimizer (see app/optimize.py).
+    # "off" skips it entirely; "shadow" (default) computes and logs the
+    # savings it *would* produce without changing what's sent to the
+    # provider; "live" actually sends the reduced messages.
+    optimization_mode: str = "shadow"
+
+    # History windowing only kicks in once a conversation has more than this
+    # many non-system messages...
+    optimization_min_messages: int = 12
+    # ...in which case only the most recent this-many non-system messages
+    # are kept (plus all system messages, always).
+    optimization_history_window: int = 8
+
     @property
     def tenant_keys(self) -> dict[str, str]:
         """Map of proxy_api_key -> tenant_name, parsed from PROXY_API_KEYS."""

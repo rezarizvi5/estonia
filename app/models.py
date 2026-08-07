@@ -50,4 +50,15 @@ class RequestLog(Base):
     request_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     response_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
+    # Phase 2: token/context optimizer (see app/optimize.py). "shadow" mode
+    # still populates tokens_before/after/saved even though the *actual*
+    # request sent to the provider was unchanged - these reflect what the
+    # optimizer *would* have done, not what happened to prompt_tokens above.
+    optimization_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    optimization_techniques: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    tokens_before_optimization: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tokens_after_optimization: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tokens_saved: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_saved_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
