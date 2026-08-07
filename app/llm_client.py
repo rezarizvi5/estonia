@@ -26,7 +26,16 @@ def _proxy_kwargs() -> dict[str, Any]:
     settings = get_settings()
     if not settings.litellm_proxy_base_url:
         return {}
-    kwargs: dict[str, Any] = {"api_base": settings.litellm_proxy_base_url}
+    kwargs: dict[str, Any] = {
+        "api_base": settings.litellm_proxy_base_url,
+        # The deployed LiteLLM Proxy always speaks the OpenAI-compatible
+        # /v1/chat/completions API regardless of the underlying provider for
+        # a given virtual model name (e.g. "gemini-flash-lite" is really
+        # Google under the hood) - without this, the SDK tries to infer a
+        # provider from the model name itself and fails with "LLM Provider
+        # NOT provided" for any name it doesn't recognize as a known model.
+        "custom_llm_provider": "openai",
+    }
     if settings.litellm_proxy_api_key:
         kwargs["api_key"] = settings.litellm_proxy_api_key
     return kwargs

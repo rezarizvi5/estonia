@@ -30,6 +30,15 @@ model_list:
       model: anthropic/claude-3-5-haiku-20241022
       api_key: os.environ/ANTHROPIC_API_KEY
 
+  # --- Gemini passthrough ---
+  # Free-tier model used to verify streaming/caching end-to-end without
+  # needing paid OpenAI/Anthropic credits. Get a key at
+  # https://aistudio.google.com/apikey (no billing required).
+  - model_name: gemini-flash-lite
+    litellm_params:
+      model: gemini/gemini-flash-lite-latest
+      api_key: os.environ/GEMINI_API_KEY
+
 litellm_settings:
   drop_params: true # silently drop provider-unsupported params instead of erroring
   set_verbose: false
