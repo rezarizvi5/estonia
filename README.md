@@ -5,18 +5,24 @@ provider (OpenAI, Anthropic, etc.), so you can measure, monitor, and later
 optimize your organization's AI token usage - without touching your app code
 beyond pointing `base_url` at this service.
 
-**Phase 1 scope (this repo):** intercept, measure, and pass the traffic along
-unmodified. No routing, caching, or rewriting yet - that comes later once we
-have solid telemetry.
+**Architecture:** a hybrid, layered design. This FastAPI service is the
+product's "brain" (measurement, and eventually optimization + dashboards);
+an optional deployed [LiteLLM Proxy Server](litellm-proxy/) gateway sits
+underneath it, handling virtual keys, budgets, provider passthrough, and a
+shared Redis cache layer - so we don't reinvent that infrastructure.
 
 ## How it works
 
 ```
-Your App  --->  Efficiency Resolver (/v1/chat/completions)  --->  LiteLLM  --->  Provider (OpenAI/Anthropic/...)
-                        |
-                        v
-                 Telemetry DB (SQLite/Postgres)
+Your App  --->  Efficiency Resolver (/v1/chat/completions)  --->  LiteLLM SDK  --->  LiteLLM Proxy Server (optional)  --->  Provider (OpenAI/Anthropic/...)
+                        |                                                                    |
+                        v                                                                    v
+                 Telemetry DB (SQLite/Postgres)                                    Shared Redis cache + virtual keys/budgets (Postgres)
 ```
+
+The "LiteLLM Proxy Server" hop is optional and opt-in (see
+[Routing through the gateway](#routing-through-the-litellm-proxy-gateway)
+below) - without it, this service calls providers directly, same as before.
 
 For every request:
 
@@ -45,6 +51,7 @@ app/
   db.py           Async SQLAlchemy engine/session setup
   models.py       ORM model for the request_logs table
 tests/            Passthrough + telemetry behavior tests (mocked LiteLLM)
+litellm-proxy/    Deployable LiteLLM Proxy Server gateway (virtual keys, budgets, Redis cache) - see litellm-proxy/README.md
 ```
 
 ## Setup
@@ -122,6 +129,24 @@ pytest -v
 Tests mock the LiteLLM call boundary (`app.main.call_llm`) so they run fully
 offline and deterministically assert both the client-facing response and the
 telemetry row written to the database.
+
+## Routing through the LiteLLM Proxy gateway
+
+By default this service calls providers directly (as described above). To
+instead route through a deployed [LiteLLM Proxy Server](litellm-proxy/)
+gateway - gaining a shared Redis cache, centralized budgets, and virtual-key
+management - set in `.env`:
+
+```
+LITELLM_PROXY_BASE_URL=https://<your-proxy>.up.railway.app
+LITELLM_PROXY_API_KEY=sk-...   # a virtual key minted via the proxy's /key/generate, not its master key
+```
+
+Leaving both unset preserves today's direct-to-provider behavior exactly -
+this is a non-breaking, opt-in change (see
+[app/llm_client.py](app/llm_client.py)). See
+[litellm-proxy/README.md](litellm-proxy/README.md) for how to deploy the
+gateway itself and mint virtual keys.
 
 ## Notes / next steps
 
