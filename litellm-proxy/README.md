@@ -88,3 +88,11 @@ cache_params:
 
 This adds an embedding-model call on cache lookups (extra cost/latency), so
 weigh that against the savings for your traffic pattern before enabling it.
+
+## Continuous deployment
+
+This service is connected to GitHub (`main` branch of this repo) via the
+Railway GitHub App - every push/merge to `main` triggers an automatic build
+and deploy, using `rootDirectory: litellm-proxy` so the build context matches
+this directory's `Dockerfile`. No manual `railway up` is needed for normal
+changes; it's only useful for one-off local testing before a PR merges.
