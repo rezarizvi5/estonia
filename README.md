@@ -181,6 +181,43 @@ techniques (if any) fired, and - regardless of mode -
 `cost_saved_usd` on its `request_logs` row, so shadow-mode value is visible
 immediately without touching production behavior.
 
+### Trying it locally
+
+**Offline, no API keys needed** - [scripts/optimizer_demo.py](scripts/optimizer_demo.py)
+runs the optimizer directly on a conversation and prints the input, the
+before/after token counts for every mode, and exactly what `live` mode would
+send to the provider:
+
+```bash
+python3 scripts/optimizer_demo.py                              # built-in example
+python3 scripts/optimizer_demo.py --prompt "Hello   there\n\n\n\nhow are you?"  # a quick one-off prompt
+python3 scripts/optimizer_demo.py --prompt "2+2?" --system "You are terse."     # with a system message
+python3 scripts/optimizer_demo.py --messages my_convo.json      # a full conversation
+python3 scripts/optimizer_demo.py --model gpt-4o-mini --min-messages 4 --history-window 2
+```
+
+`my_convo.json` is just a list of `{"role": ..., "content": ...}` objects.
+`--messages` and `--prompt` are mutually exclusive; without either, the
+built-in example conversation is used.
+
+**Full round-trip with a real provider** - run the server locally and hit it
+with `curl`, then inspect the `request_logs` row it produced:
+
+```bash
+OPTIMIZATION_MODE=live uvicorn app.main:app --reload --port 8000
+
+curl -s http://localhost:8000/v1/chat/completions \
+  -H "Authorization: Bearer sk-proxy-acme-123" \
+  -d '{"model": "gpt-4o-mini", "messages": [...]}'
+```
+
+The response is the real provider output; the corresponding `request_logs`
+row (SQLite by default - open `efficiency_resolver.db` with any SQLite
+browser, or query it with `sqlite3`/the ORM) has `optimization_mode`,
+`optimization_techniques`, `tokens_before_optimization`,
+`tokens_after_optimization`, `tokens_saved`, and `cost_saved_usd` alongside
+the actual `prompt_tokens` the provider billed for.
+
 ## Notes / next steps
 
 - Tables are created automatically on startup (`Base.metadata.create_all`) for
