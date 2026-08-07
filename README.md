@@ -189,12 +189,16 @@ before/after token counts for every mode, and exactly what `live` mode would
 send to the provider:
 
 ```bash
-python3 scripts/optimizer_demo.py                        # built-in example
-python3 scripts/optimizer_demo.py --messages my_convo.json  # your own conversation
+python3 scripts/optimizer_demo.py                              # built-in example
+python3 scripts/optimizer_demo.py --prompt "Hello   there\n\n\n\nhow are you?"  # a quick one-off prompt
+python3 scripts/optimizer_demo.py --prompt "2+2?" --system "You are terse."     # with a system message
+python3 scripts/optimizer_demo.py --messages my_convo.json      # a full conversation
 python3 scripts/optimizer_demo.py --model gpt-4o-mini --min-messages 4 --history-window 2
 ```
 
 `my_convo.json` is just a list of `{"role": ..., "content": ...}` objects.
+`--messages` and `--prompt` are mutually exclusive; without either, the
+built-in example conversation is used.
 
 **Full round-trip with a real provider** - run the server locally and hit it
 with `curl`, then inspect the `request_logs` row it produced:

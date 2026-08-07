@@ -10,7 +10,11 @@ Usage:
     # Built-in example conversation (messy whitespace + long history)
     python3 scripts/optimizer_demo.py
 
-    # Your own conversation
+    # A single prompt, straight from the command line
+    python3 scripts/optimizer_demo.py --prompt "Hello   there\n\n\n\nhow are you?"
+    python3 scripts/optimizer_demo.py --prompt "What's 2+2?" --system "You are terse."
+
+    # A full conversation
     python3 scripts/optimizer_demo.py --messages path/to/conversation.json
     python3 scripts/optimizer_demo.py --model gpt-4o-mini --min-messages 4 --history-window 2
 
@@ -66,11 +70,31 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default="gpt-4o-mini", help="Model name for token counting/pricing (default: gpt-4o-mini)")
     parser.add_argument("--messages", type=Path, default=None, help="Path to a JSON file of {role, content} messages")
+    parser.add_argument("--prompt", default=None, help="A single user message, as a quick alternative to --messages")
+    parser.add_argument("--system", default=None, help="Optional system message to pair with --prompt")
     parser.add_argument("--min-messages", type=int, default=12, help="Non-system message count that triggers windowing")
     parser.add_argument("--history-window", type=int, default=8, help="How many recent non-system messages survive windowing")
     args = parser.parse_args()
 
-    messages = json.loads(args.messages.read_text()) if args.messages else EXAMPLE_CONVERSATION
+    if args.messages and args.prompt:
+        parser.error("--messages and --prompt are mutually exclusive - pick one")
+
+    if args.messages:
+        messages = json.loads(args.messages.read_text())
+    elif args.prompt:
+        messages = []
+        if args.system:
+            messages.append({"role": "system", "content": args.system})
+        # "\n"/"\t" typed on a shell command line arrive as literal
+        # backslash-n/backslash-t characters, not real newlines/tabs - turn
+        # them into the real characters so --prompt "a\n\nb" behaves the
+        # same as a real newline typed into a JSON file. (Targeted replace,
+        # not a full unicode_escape decode, so non-ASCII text in the prompt
+        # is left untouched.)
+        content = args.prompt.replace("\\n", "\n").replace("\\t", "\t")
+        messages.append({"role": "user", "content": content})
+    else:
+        messages = EXAMPLE_CONVERSATION
 
     print(f"Model: {args.model}  (min_messages={args.min_messages}, history_window={args.history_window})")
     print()
