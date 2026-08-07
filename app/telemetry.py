@@ -49,6 +49,12 @@ async def log_completion(
     error_type: str | None = None,
     error_message: str | None = None,
     http_status: int | None = None,
+    optimization_mode: str | None = None,
+    optimization_techniques: list[str] | None = None,
+    tokens_before_optimization: int | None = None,
+    tokens_after_optimization: int | None = None,
+    tokens_saved: int | None = None,
+    cost_saved_usd: float | None = None,
 ) -> None:
     settings = get_settings()
 
@@ -70,6 +76,14 @@ async def log_completion(
         latency_ms=latency_ms,
         request_payload=request_payload if settings.log_request_body else None,
         response_payload=response_payload if settings.log_response_body else None,
+        optimization_mode=optimization_mode,
+        optimization_techniques=(
+            ",".join(optimization_techniques) if optimization_techniques else None
+        ),
+        tokens_before_optimization=tokens_before_optimization,
+        tokens_after_optimization=tokens_after_optimization,
+        tokens_saved=tokens_saved,
+        cost_saved_usd=cost_saved_usd,
     )
 
     try:

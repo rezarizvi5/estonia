@@ -47,10 +47,11 @@ app/
   auth.py         Tenant identification via proxy API keys
   schemas.py      Request validation (pass-through, OpenAI-compatible)
   llm_client.py   Thin LiteLLM wrapper (non-streaming + streaming)
+  optimize.py     Rule-based token/context optimizer (Phase 2)
   telemetry.py    Async, non-blocking telemetry persistence
   db.py           Async SQLAlchemy engine/session setup
   models.py       ORM model for the request_logs table
-tests/            Passthrough + telemetry behavior tests (mocked LiteLLM)
+tests/            Passthrough + telemetry + optimizer behavior tests (mocked LiteLLM)
 litellm-proxy/    Deployable LiteLLM Proxy Server gateway (virtual keys, budgets, Redis cache) - see litellm-proxy/README.md
 ```
 
@@ -108,9 +109,10 @@ full stream once it completes.
 
 Every request (success or failure) produces one row in `request_logs`
 containing: tenant, model requested/returned, provider, prompt/completion/total
-tokens, computed cost (USD), latency (ms), status, and (optionally) the full
-request/response JSON bodies. This is the foundation the next phases
-(dashboards, budgets, routing/optimization) will build on.
+tokens, computed cost (USD), latency (ms), status, optimizer mode/techniques/
+savings (see [Token optimization](#token-optimization-phase-2) below), and
+(optionally) the full request/response JSON bodies. This is the foundation
+the next phases (dashboards, budgets, routing) will build on.
 
 By default telemetry is stored in a local SQLite file
 (`efficiency_resolver.db`). For production, set `DATABASE_URL` to a Postgres
@@ -147,6 +149,37 @@ this is a non-breaking, opt-in change (see
 [app/llm_client.py](app/llm_client.py)). See
 [litellm-proxy/README.md](litellm-proxy/README.md) for how to deploy the
 gateway itself and mint virtual keys.
+
+## Token optimization (Phase 2)
+
+[app/optimize.py](app/optimize.py) is the product's core optimization IP: a
+rule-based, deterministic pass over the conversation's `messages` that tries
+to reduce prompt tokens without changing the meaning of the conversation.
+Two techniques, both safe by construction:
+
+- **Whitespace normalization** - collapses redundant blank lines and runs of
+  spaces/tabs inside string `content` fields.
+- **Conversation-history windowing** - once a conversation has more than
+  `OPTIMIZATION_MIN_MESSAGES` non-system messages, keeps only the most recent
+  `OPTIMIZATION_HISTORY_WINDOW` of them (system messages are always kept,
+  regardless of position), inserting a short synthetic note so the model
+  knows history was trimmed rather than silently missing.
+
+Controlled by `OPTIMIZATION_MODE` (see `.env.example`), one of:
+
+| Mode | What's sent to the provider | What's logged |
+|------|------------------------------|----------------|
+| `off` | Client's original messages | Nothing - zero computation |
+| `shadow` (default) | Client's original messages, unchanged | Hypothetical savings, as if it *had* been applied |
+| `live` | The optimized messages | Real savings |
+
+`shadow` is the recommended starting point: it proves out token/cost savings
+against real traffic with zero risk to response quality, before flipping any
+tenant over to `live`. Every request logs the optimizer's mode, which
+techniques (if any) fired, and - regardless of mode -
+`tokens_before_optimization` / `tokens_after_optimization` / `tokens_saved` /
+`cost_saved_usd` on its `request_logs` row, so shadow-mode value is visible
+immediately without touching production behavior.
 
 ## Notes / next steps
 

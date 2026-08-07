@@ -23,8 +23,10 @@ from starlette.background import BackgroundTask
 import litellm
 
 from app.auth import get_tenant
+from app.config import get_settings
 from app.db import init_db
 from app.llm_client import call_llm, call_llm_stream, safe_get_provider
+from app.optimize import OptimizationResult, optimize_messages
 from app.schemas import ChatCompletionRequest
 from app.telemetry import compute_cost, log_completion
 
@@ -67,20 +69,47 @@ def _exception_status_code(exc: Exception) -> int:
     return 500
 
 
+def _opt_log_kwargs(opt_result: OptimizationResult) -> dict[str, Any]:
+    """Optimizer fields to splice into every log_completion(...) call, so
+    shadow-mode savings are visible in telemetry regardless of whether the
+    request succeeded, failed, or streamed."""
+    return {
+        "optimization_mode": opt_result.mode,
+        "optimization_techniques": opt_result.techniques_applied,
+        "tokens_before_optimization": opt_result.tokens_before,
+        "tokens_after_optimization": opt_result.tokens_after,
+        "tokens_saved": opt_result.tokens_saved,
+        "cost_saved_usd": opt_result.cost_saved_usd,
+    }
+
+
 @app.post(ENDPOINT_PATH)
 async def chat_completions(
     request: ChatCompletionRequest,
     background_tasks: BackgroundTasks,
     tenant: str = Depends(get_tenant),
 ) -> Any:
-    # Pass every field the client sent straight through to LiteLLM, untouched.
+    # Pass every field the client sent straight through to LiteLLM, untouched
+    # (except messages, which the optimizer may rewrite - only in "live"
+    # mode; "off"/"shadow" leave payload["messages"] exactly as the client
+    # sent it).
     payload = request.model_dump(exclude_none=True)
+
+    settings = get_settings()
+    opt_result = optimize_messages(
+        payload.get("model", ""),
+        payload.get("messages", []),
+        settings.optimization_mode,
+        min_messages=settings.optimization_min_messages,
+        history_window=settings.optimization_history_window,
+    )
+    payload["messages"] = opt_result.messages_to_send
 
     start = time.perf_counter()
 
     if payload.get("stream"):
-        return await _handle_streaming(payload, tenant)
-    return await _handle_non_streaming(payload, tenant, start, background_tasks)
+        return await _handle_streaming(payload, tenant, opt_result)
+    return await _handle_non_streaming(payload, tenant, start, background_tasks, opt_result)
 
 
 async def _handle_non_streaming(
@@ -88,6 +117,7 @@ async def _handle_non_streaming(
     tenant: str,
     start: float,
     background_tasks: BackgroundTasks,
+    opt_result: OptimizationResult,
 ) -> JSONResponse:
     try:
         response = await call_llm(payload)
@@ -110,6 +140,7 @@ async def _handle_non_streaming(
             error_type=type(exc).__name__,
             error_message=str(exc),
             http_status=status_code,
+            **_opt_log_kwargs(opt_result),
         )
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
@@ -134,12 +165,15 @@ async def _handle_non_streaming(
         total_tokens=total_tokens,
         cost_usd=cost_usd,
         response_payload=response_dict,
+        **_opt_log_kwargs(opt_result),
     )
 
     return JSONResponse(content=response_dict)
 
 
-async def _handle_streaming(payload: dict[str, Any], tenant: str) -> StreamingResponse:
+async def _handle_streaming(
+    payload: dict[str, Any], tenant: str, opt_result: OptimizationResult
+) -> StreamingResponse:
     start = time.perf_counter()
     collected_chunks: list[Any] = []
     error_state: dict[str, Any] = {}
@@ -171,6 +205,7 @@ async def _handle_streaming(payload: dict[str, Any], tenant: str) -> StreamingRe
                 error_type=type(exc).__name__,
                 error_message=str(exc),
                 http_status=_exception_status_code(exc),
+                **_opt_log_kwargs(opt_result),
             )
             return
 
@@ -206,6 +241,7 @@ async def _handle_streaming(payload: dict[str, Any], tenant: str) -> StreamingRe
             total_tokens=total_tokens,
             cost_usd=cost_usd,
             response_payload=response_dict,
+            **_opt_log_kwargs(opt_result),
         )
 
     return StreamingResponse(

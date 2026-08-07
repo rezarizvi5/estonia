@@ -4,6 +4,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db import AsyncSessionLocal
 from app.main import app
 from app.models import RequestLog
@@ -135,3 +136,123 @@ async def test_provider_error_is_surfaced_and_logged():
     assert logs[0].status == "error"
     assert logs[0].error_type == "FakeAuthError"
     assert logs[0].http_status == 401
+
+
+async def test_shadow_mode_leaves_provider_call_unchanged_but_logs_savings():
+    """Default settings are optimization_mode="shadow" - the optimizer must
+    compute and log hypothetical savings without changing what the provider
+    actually receives."""
+    fake_response = _FakeResponse()
+    captured_payload: dict = {}
+
+    async def _capture_call_llm(payload):
+        captured_payload.update(payload)
+        return fake_response
+
+    messy_content = "Say hi\n\n\n\nplease   and   thanks"
+
+    with patch("app.main.call_llm", new=_capture_call_llm):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await _post_chat(
+                client,
+                {
+                    # A model litellm has pricing data for, so cost_saved_usd
+                    # is populated below (unlike the "claude-3-5-sonnet..."
+                    # name used elsewhere in this file, which litellm's
+                    # pricing map doesn't recognize - a known, separate gap).
+                    "model": "gpt-4o-mini",
+                    "messages": [{"role": "user", "content": messy_content}],
+                },
+            )
+
+    assert resp.status_code == 200
+    # Provider received the client's original, unmodified message.
+    assert captured_payload["messages"][0]["content"] == messy_content
+
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(select(RequestLog))
+        logs = result.scalars().all()
+
+    assert len(logs) == 1
+    log = logs[0]
+    assert log.optimization_mode == "shadow"
+    assert log.optimization_techniques == "whitespace_normalization"
+    assert log.tokens_saved is not None and log.tokens_saved > 0
+    assert log.tokens_before_optimization > log.tokens_after_optimization
+    assert log.cost_saved_usd is not None
+
+
+async def test_live_mode_sends_optimized_messages_to_provider():
+    settings = get_settings()
+    original_mode = settings.optimization_mode
+    settings.optimization_mode = "live"
+
+    fake_response = _FakeResponse()
+    captured_payload: dict = {}
+
+    async def _capture_call_llm(payload):
+        captured_payload.update(payload)
+        return fake_response
+
+    messy_content = "Say hi\n\n\n\nplease   and   thanks"
+
+    try:
+        with patch("app.main.call_llm", new=_capture_call_llm):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                resp = await _post_chat(
+                    client,
+                    {
+                        "model": "claude-3-5-sonnet-20241022",
+                        "messages": [{"role": "user", "content": messy_content}],
+                    },
+                )
+    finally:
+        settings.optimization_mode = original_mode
+
+    assert resp.status_code == 200
+    # Provider received the *optimized* message, not the client's original.
+    assert captured_payload["messages"][0]["content"] == "Say hi\n\nplease and thanks"
+
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(select(RequestLog))
+        logs = result.scalars().all()
+
+    assert len(logs) == 1
+    assert logs[0].optimization_mode == "live"
+
+
+async def test_off_mode_skips_optimization_entirely():
+    settings = get_settings()
+    original_mode = settings.optimization_mode
+    settings.optimization_mode = "off"
+
+    fake_response = _FakeResponse()
+
+    try:
+        with patch("app.main.call_llm", new=AsyncMock(return_value=fake_response)):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                resp = await _post_chat(
+                    client,
+                    {
+                        "model": "claude-3-5-sonnet-20241022",
+                        "messages": [{"role": "user", "content": "Say hi\n\n\n\nplease"}],
+                    },
+                )
+    finally:
+        settings.optimization_mode = original_mode
+
+    assert resp.status_code == 200
+
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(select(RequestLog))
+        logs = result.scalars().all()
+
+    assert len(logs) == 1
+    log = logs[0]
+    assert log.optimization_mode == "off"
+    assert log.optimization_techniques is None
+    assert log.tokens_saved is None
+    assert log.cost_saved_usd is None
