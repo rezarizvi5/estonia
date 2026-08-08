@@ -11,7 +11,7 @@ an optional deployed [LiteLLM Proxy Server](litellm-proxy/) gateway sits
 underneath it, handling virtual keys, budgets, provider passthrough, and a
 shared Redis cache layer - so we don't reinvent that infrastructure.
 
-## How it works.
+## How it works
 
 ```
 Your App  --->  Efficiency Resolver (/v1/chat/completions)  --->  LiteLLM SDK  --->  LiteLLM Proxy Server (optional)  --->  Provider (OpenAI/Anthropic/...)
