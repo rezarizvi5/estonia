@@ -118,9 +118,17 @@ def main() -> None:
             print(f"  cost saved:    ${result.cost_saved_usd:.8f}")
         else:
             print("  cost saved:    n/a (model not in litellm's pricing map)")
-        if mode == "live":
+        if mode in ("shadow", "live") and result.optimized_messages is not None:
             print()
-            _print_messages("OUTPUT (what's actually sent to the provider)", result.messages_to_send)
+            _print_messages(
+                "SENT TO PROVIDER (unchanged in shadow; optimized in live)",
+                result.messages_to_send,
+            )
+            print()
+            _print_messages(
+                "OPTIMIZED (computed always; only sent in live)",
+                result.optimized_messages,
+            )
         print()
 
 

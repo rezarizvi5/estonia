@@ -181,6 +181,10 @@ async def test_shadow_mode_leaves_provider_call_unchanged_but_logs_savings():
     assert log.tokens_saved is not None and log.tokens_saved > 0
     assert log.tokens_before_optimization > log.tokens_after_optimization
     assert log.cost_saved_usd is not None
+    # Original vs optimized prompt text both available for comparison.
+    assert log.request_payload["messages"][0]["content"] == messy_content
+    assert log.optimized_messages is not None
+    assert log.optimized_messages[0]["content"] == "Say hi\n\nplease and thanks"
 
 
 async def test_live_mode_sends_optimized_messages_to_provider():

@@ -55,6 +55,7 @@ async def log_completion(
     tokens_after_optimization: int | None = None,
     tokens_saved: int | None = None,
     cost_saved_usd: float | None = None,
+    optimized_messages: list[dict[str, Any]] | None = None,
 ) -> None:
     settings = get_settings()
 
@@ -84,6 +85,9 @@ async def log_completion(
         tokens_after_optimization=tokens_after_optimization,
         tokens_saved=tokens_saved,
         cost_saved_usd=cost_saved_usd,
+        # Same privacy gate as request bodies - optimized messages are prompt
+        # content too.
+        optimized_messages=optimized_messages if settings.log_request_body else None,
     )
 
     try:

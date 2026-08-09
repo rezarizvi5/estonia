@@ -71,8 +71,8 @@ def _exception_status_code(exc: Exception) -> int:
 
 def _opt_log_kwargs(opt_result: OptimizationResult) -> dict[str, Any]:
     """Optimizer fields to splice into every log_completion(...) call, so
-    shadow-mode savings are visible in telemetry regardless of whether the
-    request succeeded, failed, or streamed."""
+    shadow-mode savings (and the optimized message list) are visible in
+    telemetry regardless of whether the request succeeded, failed, or streamed."""
     return {
         "optimization_mode": opt_result.mode,
         "optimization_techniques": opt_result.techniques_applied,
@@ -80,6 +80,7 @@ def _opt_log_kwargs(opt_result: OptimizationResult) -> dict[str, Any]:
         "tokens_after_optimization": opt_result.tokens_after,
         "tokens_saved": opt_result.tokens_saved,
         "cost_saved_usd": opt_result.cost_saved_usd,
+        "optimized_messages": opt_result.optimized_messages,
     }
 
 

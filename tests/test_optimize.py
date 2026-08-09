@@ -15,6 +15,7 @@ def test_off_mode_is_a_complete_noop():
     assert result.mode == "off"
     assert result.techniques_applied == []
     assert result.messages_to_send is messages
+    assert result.optimized_messages is None
     assert result.tokens_before is None
     assert result.tokens_after is None
     assert result.tokens_saved is None
@@ -34,6 +35,10 @@ def test_shadow_mode_computes_savings_but_leaves_original_messages_untouched():
     # Shadow mode must never change what's actually sent to the provider.
     assert result.messages_to_send == messages
     assert result.messages_to_send is messages
+    # But the optimized text is still available for comparison.
+    assert result.optimized_messages is not None
+    assert result.optimized_messages != messages
+    assert result.optimized_messages[1]["content"] == "Hello there\n\nhow are you today?"
     assert result.tokens_before is not None
     assert result.tokens_after is not None
     assert result.tokens_after < result.tokens_before
@@ -53,6 +58,7 @@ def test_live_mode_sends_the_optimized_messages():
     assert result.mode == "live"
     assert result.messages_to_send != messages
     assert result.messages_to_send[1]["content"] == "Hello there\n\nhow are you today?"
+    assert result.optimized_messages == result.messages_to_send
 
 
 def test_whitespace_normalization_is_a_noop_when_nothing_to_collapse():

@@ -45,7 +45,12 @@ _HORIZONTAL_WS_RE = re.compile(r"[ \t]{2,}")
 class OptimizationResult:
     mode: str  # "off" | "shadow" | "live"
     techniques_applied: list[str] = field(default_factory=list)
+    # What the provider actually receives (original in off/shadow, optimized in live).
     messages_to_send: list[dict[str, Any]] = field(default_factory=list)
+    # Always the post-optimization message list when mode is shadow/live (even if
+    # techniques_applied is empty), so callers can compare original vs optimized
+    # text without flipping to live. None when mode is off.
+    optimized_messages: list[dict[str, Any]] | None = None
     tokens_before: int | None = None
     tokens_after: int | None = None
     tokens_saved: int | None = None
@@ -175,6 +180,7 @@ def optimize_messages(
         mode=mode,
         techniques_applied=techniques_applied,
         messages_to_send=messages_to_send,
+        optimized_messages=optimized,
         tokens_before=tokens_before,
         tokens_after=tokens_after,
         tokens_saved=tokens_saved,
