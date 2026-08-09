@@ -60,5 +60,10 @@ class RequestLog(Base):
     tokens_after_optimization: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tokens_saved: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost_saved_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Post-optimization messages (always populated in shadow/live when request
+    # bodies are logged), so shadow mode can compare original vs optimized text
+    # without flipping to live. Distinct from request_payload, which reflects
+    # what was actually sent to the provider.
+    optimized_messages: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)

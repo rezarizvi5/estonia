@@ -181,6 +181,19 @@ techniques (if any) fired, and - regardless of mode -
 `cost_saved_usd` on its `request_logs` row, so shadow-mode value is visible
 immediately without touching production behavior.
 
+In shadow mode you can compare both prompt texts side-by-side:
+`request_payload.messages` is what was actually sent (the client's original),
+and `optimized_messages` is the reduced version the optimizer computed
+(never sent until you switch to `live`).
+
+Important: shadow mode on the server only makes **one** provider call (the
+unoptimized prompt), so `prompt_tokens` in telemetry is only the unoptimized
+bill. The `tokens_before` / `tokens_after` columns are local tokenizer
+*estimates*. To compare **actual provider-billed** prompt tokens for both
+versions side-by-side, use
+[scripts/optimizer_compare_actual.py](scripts/optimizer_compare_actual.py)
+(two real calls).
+
 ### Trying it locally
 
 **Offline, no API keys needed** - [scripts/optimizer_demo.py](scripts/optimizer_demo.py)
@@ -198,7 +211,21 @@ python3 scripts/optimizer_demo.py --model gpt-4o-mini --min-messages 4 --history
 
 `my_convo.json` is just a list of `{"role": ..., "content": ...}` objects.
 `--messages` and `--prompt` are mutually exclusive; without either, the
-built-in example conversation is used.
+built-in example conversation is used. For `shadow` and `live`, the demo
+prints both **SENT TO PROVIDER** and **OPTIMIZED** message lists so you can
+diff them without flipping modes.
+
+**Actual billed tokens, both sides** - make two real provider calls and print
+a side-by-side table of `prompt_tokens` for unoptimized vs optimized:
+
+```bash
+export LITELLM_PROXY_BASE_URL=https://litellm-proxy-production-6ac4.up.railway.app
+export LITELLM_PROXY_API_KEY=sk-...   # a virtual key
+
+python3 scripts/optimizer_compare_actual.py \
+  --model gemini-flash-lite \
+  --prompt "Write   a    haiku\n\n\n\nabout    tokens."
+```
 
 **Full round-trip with a real provider** - run the server locally and hit it
 with `curl`, then inspect the `request_logs` row it produced:
@@ -215,8 +242,11 @@ The response is the real provider output; the corresponding `request_logs`
 row (SQLite by default - open `efficiency_resolver.db` with any SQLite
 browser, or query it with `sqlite3`/the ORM) has `optimization_mode`,
 `optimization_techniques`, `tokens_before_optimization`,
-`tokens_after_optimization`, `tokens_saved`, and `cost_saved_usd` alongside
-the actual `prompt_tokens` the provider billed for.
+`tokens_after_optimization`, `tokens_saved`, `cost_saved_usd`, and
+`optimized_messages` alongside the actual `prompt_tokens` the provider
+billed for. In shadow mode, compare `request_payload["messages"]`
+(unoptimized, what was sent) vs `optimized_messages` (what would have
+been sent in live).
 
 ## Notes / next steps
 
